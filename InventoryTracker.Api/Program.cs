@@ -14,6 +14,23 @@ builder.Services.AddDbContext<InventoryTrackerDbContext>(options =>
     options.UseSqlite(DatabaseSettings.GetConnectionString()));
 
 var app = builder.Build();
+// Initialize the local database for standalone installations
+if (app.Environment.IsEnvironment("Standalone"))
+{
+    using var scope = app.Services.CreateScope();
+
+    var context = scope.ServiceProvider
+        .GetRequiredService<InventoryTrackerDbContext>();
+
+    app.Logger.LogInformation(
+        "Initializing InventoryTracker database.");
+
+    await DatabaseInitializer.InitializeAsync(context);
+
+    app.Logger.LogInformation(
+        "InventoryTracker database initialization completed.");
+}
+
 
 // Seed the database when explicitely enabled
 if (app.Environment.IsDevelopment() &&
@@ -34,7 +51,10 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsEnvironment("Standalone"))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseAuthorization();
 

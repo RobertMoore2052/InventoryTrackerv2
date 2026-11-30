@@ -3,6 +3,9 @@
 ##
 ## Get latest from `dotnet new gitignore`
 
+# Published application output
+/Publish/
+
 # SQLite database files
 *.db
 *.db-shm

@@ -18,7 +18,24 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+var isStandalone =
+    app.Environment.IsEnvironment("Standalone");
+
+// Configure the HTTP request pipeline.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error");
+
+    if (!isStandalone)
+    {
+        app.UseHsts();
+    }
+}
+
+if (!isStandalone)
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseRouting();
 
