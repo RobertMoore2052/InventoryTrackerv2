@@ -1,5 +1,7 @@
 #define MyAppName "InventoryTracker"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.0"
+#endif
 #define MyAppPublisher "Robert Moore"
 #define MyAppURL "https://github.com/RobertMoore2052/InventoryTrackerv2"
 #define MyAppExeName "InventoryTracker.Launcher.exe"
