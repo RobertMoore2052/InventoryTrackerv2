@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using InventoryTracker.Launcher;
+using Serilog;
 
 const int apiPort = 5181;
 const int webPort = 5180;
@@ -35,6 +36,30 @@ if (!createdNew)
     return;
 }
 
+var logDirectory = Path.Combine(
+    Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData),
+    "InventoryTrackerV2",
+    "Logs");
+
+Directory.CreateDirectory(logDirectory);
+
+Serilog.Debugging.SelfLog.Enable(Console.Error);
+
+using var launcherLogger = new LoggerConfiguration()
+    .MinimumLevel.Information()
+    .WriteTo.Console()
+    .WriteTo.File(
+        Path.Combine(logDirectory, "launcher-.log"),
+        rollingInterval: RollingInterval.Day,
+        fileSizeLimitBytes: 5 * 1024 * 1024,
+        rollOnFileSizeLimit: true,
+        retainedFileCountLimit: 14,
+        outputTemplate:
+            "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} " +
+            "[{Level:u3}] {Message:lj}{NewLine}{Exception}")
+    .CreateLogger();
+
 using var shutdown = new CancellationTokenSource();
 
 Process? apiProcess = null;
@@ -52,7 +77,8 @@ try
 {
     Console.Title = "InventoryTracker Launcher";
 
-    Console.WriteLine("Starting InventoryTracker...");
+    launcherLogger.Information(
+        "Starting InventoryTracker.");
     Console.WriteLine();
 
     // Verify both published executables exist.
@@ -75,10 +101,10 @@ try
     // Create a Windows Job Object for managed server processes.
     processJob = new WindowsProcessJob();
 
-    Console.WriteLine("Process lifecycle protection enabled.");
+    launcherLogger.Information("Process lifecycle protection enabled.");
 
     // Start the API.
-    Console.WriteLine("Starting InventoryTracker API...");
+    launcherLogger.Information("Starting InventoryTracker API...");
 
     apiProcess = processJob.StartApplication(apiPath);
 
@@ -87,10 +113,10 @@ try
         apiPort,
         shutdown.Token);
 
-    Console.WriteLine("API is ready.");
+    launcherLogger.Information("API is ready.");
 
     // Start the Web application.
-    Console.WriteLine("Starting InventoryTracker Web...");
+    launcherLogger.Information("Starting InventoryTracker Web...");
 
     webProcess = processJob.StartApplication(webPath);
 
@@ -105,7 +131,7 @@ try
             "The API stopped unexpectedly.");
     }
 
-    Console.WriteLine("Web application is ready.");
+    launcherLogger.Information("Web application is ready.");
 
     // Open the default browser.
     using var browser = Process.Start(new ProcessStartInfo
@@ -115,7 +141,7 @@ try
     });
 
     Console.WriteLine();
-    Console.WriteLine("InventoryTracker is running.");
+    launcherLogger.Information("InventoryTracker is running.");
     Console.WriteLine($"Application URL: {webUrl}");
     Console.WriteLine("Press Ctrl+C to stop InventoryTracker.");
 
@@ -135,12 +161,12 @@ try
 catch (OperationCanceledException)
     when (shutdown.IsCancellationRequested)
 {
-    Console.WriteLine("Shutting down InventoryTracker...");
+    launcherLogger.Information("Shutting down InventoryTracker...");
 }
 catch (Exception ex)
 {
-    Console.WriteLine();
-    Console.WriteLine($"Startup or runtime error: {ex.Message}");
+    launcherLogger.Error(
+        ex, "InventoryTracker startup or runtime failure.");
 
     Environment.ExitCode = 1;
 }
@@ -150,11 +176,13 @@ finally
     {
         StopApplication(
             webProcess,
-            shutdown.IsCancellationRequested);
+            shutdown.IsCancellationRequested,
+            launcherLogger);
 
         StopApplication(
             apiProcess,
-            shutdown.IsCancellationRequested);
+            shutdown.IsCancellationRequested,
+            launcherLogger);
     }
     finally
     {
@@ -162,7 +190,7 @@ finally
         processJob?.Dispose();
     }
 
-    Console.WriteLine("InventoryTracker has stopped.");
+    launcherLogger.Information("InventoryTracker has stopped.");
 }
 
 static void EnsurePortAvailable(int port)
@@ -231,7 +259,7 @@ static async Task WaitForPortAsync(
     }
 }
 
-static void StopApplication(Process? process, bool allowGracefulExit)
+static void StopApplication(Process? process, bool allowGracefulExit, Serilog.ILogger logger)
 {
     if (process is null)
     {
@@ -253,7 +281,8 @@ static void StopApplication(Process? process, bool allowGracefulExit)
     }
     catch (Exception ex)
     {
-        Console.WriteLine($"Shutdown warning: {ex.Message}");
+        logger.Warning(
+            ex, "An application process encountered a shutdown error.");
     }
     finally
     {
