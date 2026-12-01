@@ -2,6 +2,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using InventoryTracker.Launcher;
 
 const int apiPort = 5181;
 const int webPort = 5180;
@@ -39,6 +40,8 @@ using var shutdown = new CancellationTokenSource();
 Process? apiProcess = null;
 Process? webProcess = null;
 
+WindowsProcessJob? processJob = null;
+
 Console.CancelKeyPress += (_, e) =>
 {
     e.Cancel = true;
@@ -69,10 +72,15 @@ try
     EnsurePortAvailable(apiPort);
     EnsurePortAvailable(webPort);
 
+    // Create a Windows Job Object for managed server processes.
+    processJob = new WindowsProcessJob();
+
+    Console.WriteLine("Process lifecycle protection enabled.");
+
     // Start the API.
     Console.WriteLine("Starting InventoryTracker API...");
 
-    apiProcess = StartApplication(apiPath);
+    apiProcess = processJob.StartApplication(apiPath);
 
     await WaitForPortAsync(
         apiProcess,
@@ -84,7 +92,7 @@ try
     // Start the Web application.
     Console.WriteLine("Starting InventoryTracker Web...");
 
-    webProcess = StartApplication(webPath);
+    webProcess = processJob.StartApplication(webPath);
 
     await WaitForPortAsync(
         webProcess,
@@ -138,28 +146,23 @@ catch (Exception ex)
 }
 finally
 {
-    StopApplication(webProcess, shutdown.IsCancellationRequested);
-    StopApplication(apiProcess, shutdown.IsCancellationRequested);
+    try
+    {
+        StopApplication(
+            webProcess,
+            shutdown.IsCancellationRequested);
+
+        StopApplication(
+            apiProcess,
+            shutdown.IsCancellationRequested);
+    }
+    finally
+    {
+        // Terminate any remaining associated processes.
+        processJob?.Dispose();
+    }
 
     Console.WriteLine("InventoryTracker has stopped.");
-}
-
-static Process StartApplication(string executablePath)
-{
-    var startInfo = new ProcessStartInfo
-    {
-        FileName = executablePath,
-        WorkingDirectory = Path.GetDirectoryName(executablePath)!,
-        UseShellExecute = false,
-        CreateNoWindow = false
-    };
-
-    startInfo.ArgumentList.Add("--environment");
-    startInfo.ArgumentList.Add("Standalone");
-
-    return Process.Start(startInfo)
-        ?? throw new InvalidOperationException(
-            $"Unable to start {executablePath}.");
 }
 
 static void EnsurePortAvailable(int port)
