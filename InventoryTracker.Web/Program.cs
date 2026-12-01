@@ -8,9 +8,10 @@ var logDirectory = Path.Combine(
     "InventoryTrackerV2",
     "Logs");
 
-Directory.CreateDirectory(logDirectory);
-
-Serilog.Debugging.SelfLog.Enable(Console.Error);
+if (builder.Environment.IsEnvironment("Standalone"))
+{
+    Directory.CreateDirectory(logDirectory);
+}
 
 using var standaloneLogger =
     builder.Environment.IsEnvironment("Standalone")
@@ -46,13 +47,58 @@ if (standaloneLogger is not null)
         "InventoryTracker Web starting.");
 }
 
+string? standaloneApiToken = null;
+
+if (builder.Environment.IsEnvironment("Standalone"))
+{
+    standaloneApiToken = Environment.GetEnvironmentVariable(
+        "INVENTORYTRACKER_SESSION_TOKEN");
+
+    if (string.IsNullOrWhiteSpace(standaloneApiToken))
+    {
+        standaloneLogger?.Error(
+            "Standalone session credentials are missing.");
+
+        throw new InvalidOperationException(
+            "Standalone Web requires a session token. " +
+            "Start InventoryTracker using its Launcher.");
+    }
+}
+
 // Add services to the container.
 builder.Services.AddRazorPages();
-builder.Services.AddHttpClient("InventoryTrackerApi", client =>
+var apiClient = builder.Services.AddHttpClient(
+    "InventoryTrackerApi", client =>
     {
-        client.BaseAddress = new Uri(
+        var baseAddress = new Uri(
             builder.Configuration["ApiBaseUrl"]!);
+
+        if (standaloneApiToken is not null)
+        {
+            // Never send the session token to an external server.
+            if (baseAddress != new Uri("http://127.0.0.1:5181"))
+            {
+                throw new InvalidOperationException(
+                    "Invalid standalone API address.");
+            }
+
+            client.DefaultRequestHeaders.Add(
+                "X-InventoryTracker-Token",
+                standaloneApiToken);
+        }
+
+        client.BaseAddress = baseAddress;
     });
+
+if (standaloneApiToken is not null)
+{
+    // Prevent the token from following HTTP redirects.
+    apiClient.ConfigurePrimaryHttpMessageHandler(() =>
+        new HttpClientHandler
+        {
+            AllowAutoRedirect = false
+        });
+}
 
 try
 {

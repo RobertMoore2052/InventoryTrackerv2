@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using InventoryTracker.Launcher;
 using Serilog;
+using System.Security.Cryptography;
 
 const int apiPort = 5181;
 const int webPort = 5180;
@@ -43,8 +44,6 @@ var logDirectory = Path.Combine(
     "Logs");
 
 Directory.CreateDirectory(logDirectory);
-
-Serilog.Debugging.SelfLog.Enable(Console.Error);
 
 using var launcherLogger = new LoggerConfiguration()
     .MinimumLevel.Information()
@@ -101,6 +100,19 @@ try
     // Create a Windows Job Object for managed server processes.
     processJob = new WindowsProcessJob();
 
+    // Generate a cryptographically secure session token.
+    var sessionToken = Convert.ToHexString(
+        RandomNumberGenerator.GetBytes(32));
+
+    // Make the token available to child processes.
+    Environment.SetEnvironmentVariable(
+        "INVENTORYTRACKER_SESSION_TOKEN",
+        sessionToken,
+        EnvironmentVariableTarget.Process);
+
+    launcherLogger.Information(
+        "Application session credentials initialized.");
+
     launcherLogger.Information("Process lifecycle protection enabled.");
 
     // Start the API.
@@ -119,6 +131,12 @@ try
     launcherLogger.Information("Starting InventoryTracker Web...");
 
     webProcess = processJob.StartApplication(webPath);
+
+    // Both server processes have inherited the token.
+    Environment.SetEnvironmentVariable(
+        "INVENTORYTRACKER_SESSION_TOKEN",
+        null,
+        EnvironmentVariableTarget.Process);
 
     await WaitForPortAsync(
         webProcess,
@@ -172,6 +190,11 @@ catch (Exception ex)
 }
 finally
 {
+    Environment.SetEnvironmentVariable(
+        "INVENTORYTRACKER_SESSION_TOKEN",
+        null,
+        EnvironmentVariableTarget.Process);
+
     try
     {
         StopApplication(

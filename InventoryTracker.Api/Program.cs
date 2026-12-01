@@ -3,6 +3,8 @@ using InventoryTracker.Data.Seeders;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 using Serilog;
+using System.Security.Cryptography;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,9 +14,10 @@ var logDirectory = Path.Combine(
     "InventoryTrackerV2",
     "Logs");
 
-Directory.CreateDirectory(logDirectory);
-
-Serilog.Debugging.SelfLog.Enable(Console.Error);
+if (builder.Environment.IsEnvironment("Standalone"))
+{
+    Directory.CreateDirectory(logDirectory);
+}
 
 using var standaloneLogger =
     builder.Environment.IsEnvironment("Standalone")
@@ -60,7 +63,52 @@ builder.Services.AddDbContext<InventoryTrackerDbContext>(options =>
 
 try
 {
+    string? standaloneApiToken = null;
+
+    if (builder.Environment.IsEnvironment("Standalone"))
+    {
+        standaloneApiToken = Environment.GetEnvironmentVariable(
+            "INVENTORYTRACKER_SESSION_TOKEN");
+
+        if (string.IsNullOrWhiteSpace(standaloneApiToken))
+        {
+            throw new InvalidOperationException(
+                "Standalone API requires a session token. " +
+                "Start InventoryTracker using its Launcher.");
+        }
+    }
+
     var app = builder.Build();
+
+    if (standaloneApiToken is not null)
+    {
+        var expectedToken = Encoding.UTF8.GetBytes(
+            standaloneApiToken);
+
+        app.Use(async (context, next) =>
+        {
+            if (!context.Request.Headers.TryGetValue(
+                    "X-InventoryTracker-Token",
+                    out var suppliedToken) ||
+                suppliedToken.Count != 1 ||
+                !CryptographicOperations.FixedTimeEquals(
+                    expectedToken,
+                    Encoding.UTF8.GetBytes(
+                        suppliedToken.ToString())))
+            {
+                context.Response.StatusCode =
+                    StatusCodes.Status401Unauthorized;
+
+                await context.Response.WriteAsync(
+                    "Unauthorized request.");
+
+                return;
+            }
+
+            await next(context);
+        });
+    }
+
     // Initialize the local database for standalone installations
     if (app.Environment.IsEnvironment("Standalone"))
     {
