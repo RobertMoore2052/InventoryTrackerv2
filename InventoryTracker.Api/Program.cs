@@ -109,7 +109,7 @@ try
         });
     }
 
-    // Initialize the local database for standalone installations
+    // Initialize and protect the standalone database.
     if (app.Environment.IsEnvironment("Standalone"))
     {
         using var scope = app.Services.CreateScope();
@@ -117,14 +117,79 @@ try
         var context = scope.ServiceProvider
             .GetRequiredService<InventoryTrackerDbContext>();
 
+        var databasePath =
+            DatabaseBackupService.GetDatabasePath(context);
+
         app.Logger.LogInformation(
             "Initializing InventoryTracker database.");
 
+        // Protect existing data before applying schema changes.
+        if (File.Exists(databasePath))
+        {
+            var pendingMigrations = (
+                await context.Database.GetPendingMigrationsAsync()
+            ).ToList();
+
+            if (pendingMigrations.Count > 0)
+            {
+                app.Logger.LogInformation(
+                    "{MigrationCount} pending migrations detected.",
+                    pendingMigrations.Count);
+
+                var backupPath =
+                    DatabaseBackupService
+                        .CreatePreMigrationBackup(context);
+
+                app.Logger.LogInformation(
+                    "Pre-migration backup created: {BackupName}",
+                    Path.GetFileName(backupPath));
+            }
+        }
+
+        // Create the database or apply pending migrations.
         await DatabaseInitializer.InitializeAsync(context);
 
         app.Logger.LogInformation(
             "InventoryTracker database initialization completed.");
+
+        // Create the daily recovery point.
+        try
+        {
+            var automaticBackup =
+                DatabaseBackupService
+                    .CreateAutomaticBackup(context);
+
+            if (automaticBackup is not null)
+            {
+                app.Logger.LogInformation(
+                    "Automatic database backup created: {BackupName}",
+                    Path.GetFileName(automaticBackup));
+            }
+            else
+            {
+                app.Logger.LogInformation(
+                    "Today's automatic backup already exists.");
+            }
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(
+                ex, "Automatic database backup failed.");
+        }
+
+        // Enforce automatic backup retention.
+        try
+        {
+            DatabaseBackupService
+                .ApplyAutomaticRetention(context);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning(
+                ex, "Automatic backup retention cleanup failed.");
+        }
     }
+
 
 
     // Seed the database when explicitely enabled
@@ -154,6 +219,42 @@ try
     app.UseAuthorization();
 
     app.MapControllers();
+
+    if (app.Environment.IsEnvironment("Standalone"))
+    {
+        app.MapPost(
+            "/api/backups",
+            IResult (InventoryTrackerDbContext context) =>
+            {
+                try
+                {
+                    var backupPath =
+                        DatabaseBackupService
+                            .CreateManualBackup(context);
+
+                    var fileName =
+                        Path.GetFileName(backupPath);
+
+                    app.Logger.LogInformation(
+                        "Manual database backup created: {BackupName}",
+                        fileName);
+
+                    return Results.Ok(new
+                    {
+                        FileName = fileName
+                    });
+                }
+                catch (Exception ex)
+                {
+                    app.Logger.LogError(
+                        ex, "Manual database backup failed.");
+
+                    return Results.Problem(
+                        title: "Database backup failed.",
+                        statusCode: 500);
+                }
+            });
+    }
 
     app.Run();
 }

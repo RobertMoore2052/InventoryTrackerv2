@@ -1,0 +1,110 @@
+﻿@page
+@model InventoryTracker.Web.Pages.BackupsModel
+
+@{
+    ViewData["Title"] = "Database Backups";
+}
+
+<h1>Database Backups</h1>
+
+<p class="text-muted">
+    Create and manage recovery copies of your inventory database.
+</p>
+
+@if (!string.IsNullOrWhiteSpace(Model.SuccessMessage))
+{
+    <div class="alert alert-success" role="alert">
+        @Model.SuccessMessage
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+{
+    <div class="alert alert-danger" role="alert">
+        @Model.ErrorMessage
+    </div>
+}
+
+<div class="row mb-4">
+
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    Automatic Backups
+                </h5>
+
+                <p>
+                    InventoryTracker creates a database backup
+                    at startup once per day.
+                </p>
+
+                <p class="mb-0">
+                    The 14 most recent automatic backups
+                    are retained.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    Upgrade Protection
+                </h5>
+
+                <p class="mb-0">
+                    A verified database backup is created
+                    before pending database migrations
+                    are applied to an existing database.
+                </p>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<div class="card mb-4">
+    <div class="card-body">
+
+        <h5 class="card-title">
+            Manual Backup
+        </h5>
+
+        <p>
+            Create a recovery copy of your current
+            inventory records.
+        </p>
+
+        <form method="post" asp-antiforgery="true">
+
+            <button type="submit" class="btn btn-primary">
+                Create Database Backup
+            </button>
+
+        </form>
+
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+
+        <h5 class="card-title">
+            Backup Location
+        </h5>
+
+        <code>
+            %LOCALAPPDATA%\InventoryTrackerV2\Backups
+        </code>
+
+        <p class="text-muted mt-3 mb-0">
+            Manual and pre-migration backups are not
+            automatically deleted. Keep additional copies
+            on a separate storage device for protection
+            against disk failure.
+        </p>
+
+    </div>
+</div>
